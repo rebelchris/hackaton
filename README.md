@@ -14,13 +14,24 @@ Built for the daily.dev hackathon.
 ## Quick start
 
 ```bash
-cp .env.example .env.local
-# add your daily.dev Personal Access Token to DAILYDEV_API_KEY
 npm install
 npm run dev
 ```
 
-Open http://localhost:3000.
+Open http://localhost:3000 and paste your daily.dev personal access token
+into the key prompt. Get a token from your daily.dev account → API.
+
+### How the key is handled
+
+- Stored only in the current tab's `sessionStorage` — **never** in a cookie
+  or on our server.
+- Attached as the `x-dailydev-key` header on the explicit `/api/*` fetches
+  the client makes.
+- Gone the moment you close the tab. A "clear" button in the nav drops it
+  immediately.
+
+This means there's nothing to exfiltrate via a cookie attack, and no
+persistent storage for someone with later device access to find.
 
 ### Demo mode (no key required)
 
@@ -33,6 +44,12 @@ Mock mode generates realistic trend curves for the major topics
 (AI agents, React, Rust, Kubernetes, etc.) so the entire app stays
 fully interactive without hitting the network. It's also the fallback
 when the API errors out — your demo never breaks.
+
+### Local-dev shortcut
+
+For convenience, `DAILYDEV_API_KEY` in `.env.local` is still honored as a
+server-side fallback when no header is present. Useful when you're hacking
+on the lib without touching the gate.
 
 ---
 
@@ -74,6 +91,8 @@ Fully deterministic, no external calls:
 ### daily.dev API client (`lib/dailydev.ts`)
 
 - GraphQL POSTs to `https://api.daily.dev/graphql` with bearer token auth.
+- Accepts a per-request `apiKey` — extracted from the `x-dailydev-key`
+  header in API routes, so the key never leaves request scope.
 - Retry with exponential backoff on `429` / network failures.
 - In-memory TTL cache (`lib/cache.ts`) shared across requests during a server runtime.
 - Falls back to `lib/mock.ts` automatically on error — your demo always renders.

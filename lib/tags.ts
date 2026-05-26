@@ -1,8 +1,7 @@
 import { cached } from "./cache";
+import { getEnvKey, USE_MOCK } from "./session";
 
 const API_URL = process.env.DAILYDEV_API_URL ?? "https://api.daily.dev/graphql";
-const API_KEY = process.env.DAILYDEV_API_KEY ?? "";
-const USE_MOCK = process.env.USE_MOCK_DATA === "1" || !API_KEY;
 
 const TAGS_TTL = 60 * 60 * 1000; // 1 hour — tag list is slow-moving
 
@@ -106,13 +105,13 @@ function guessCategory(value: string): Tag["category"] {
 
 type GraphQLResponse<T> = { data?: T; errors?: { message: string }[] };
 
-async function gql<T>(query: string): Promise<T> {
+async function gql<T>(query: string, apiKey: string): Promise<T> {
   const res = await fetch(API_URL, {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
       Accept: "application/json",
-      ...(API_KEY ? { Authorization: `Bearer ${API_KEY}` } : {}),
+      ...(apiKey ? { Authorization: `Bearer ${apiKey}` } : {}),
     },
     body: JSON.stringify({ query }),
     cache: "no-store",
@@ -127,14 +126,15 @@ async function gql<T>(query: string): Promise<T> {
 /**
  * Returns the top tags allowed as Dev Time Machine inputs.
  * Tries daily.dev's `popularTags` query, then merges with the curated baseline.
- * Falls back to the curated list when offline or in mock mode.
+ * Falls back to the curated list when offline, in mock mode, or without a key.
  */
-export async function getTopTags(): Promise<Tag[]> {
-  if (USE_MOCK) return [...CURATED].sort(rankCompare);
+export async function getTopTags(apiKey?: string): Promise<Tag[]> {
+  const key = apiKey ?? getEnvKey();
+  if (USE_MOCK || !key) return [...CURATED].sort(rankCompare);
 
   return cached("tags:popular", TAGS_TTL, async () => {
     try {
-      const data = await gql<{ popularTags: { name: string }[] }>(POPULAR_TAGS_QUERY);
+      const data = await gql<{ popularTags: { name: string }[] }>(POPULAR_TAGS_QUERY, key);
       const liveTags = data.popularTags.map((t, i) => {
         const known = CURATED_BY_VALUE.get(t.name);
         return known ?? {

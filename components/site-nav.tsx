@@ -5,6 +5,7 @@ import { useState } from "react";
 import { Command, ArrowRight } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useCommandPalette } from "./command-palette";
+import { ApiKeyButton } from "./api-key-button";
 import { cn } from "@/lib/utils";
 
 export function SiteNav() {
@@ -51,6 +52,7 @@ export function SiteNav() {
         </nav>
 
         <div className="flex items-center gap-2">
+          <ApiKeyButton />
           <button
             onClick={open}
             className="hidden sm:inline-flex items-center gap-2 rounded-md border border-white/10 bg-white/[0.03] px-2.5 py-1.5 text-xs text-ink-dim hover:text-ink hover:border-white/20 transition"

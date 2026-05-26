@@ -1,10 +1,12 @@
-import { NextResponse } from "next/server";
+import { NextRequest, NextResponse } from "next/server";
 import { trendingArticles } from "@/lib/dailydev";
+import { getKeyFromRequest } from "@/lib/session";
 
-export const revalidate = 600;
+export const dynamic = "force-dynamic";
 
-export async function GET() {
-  const articles = await trendingArticles(40);
+export async function GET(req: NextRequest) {
+  const apiKey = getKeyFromRequest(req);
+  const articles = await trendingArticles(40, apiKey);
   const topicCounts = new Map<string, number>();
   for (const a of articles) {
     for (const tag of a.tags) {

@@ -1,9 +1,8 @@
 import type { Article } from "@/types";
 import { cached } from "./cache";
+import { getEnvKey, USE_MOCK } from "./session";
 
 const API_URL = process.env.DAILYDEV_API_URL ?? "https://api.daily.dev/graphql";
-const API_KEY = process.env.DAILYDEV_API_KEY ?? "";
-const USE_MOCK = process.env.USE_MOCK_DATA === "1";
 
 const TTL = 5 * 60 * 1000;
 
@@ -83,7 +82,11 @@ type Connection = {
 
 // ----- Core fetch with retry -----
 
-async function gql<T>(query: string, variables: Record<string, unknown>): Promise<T> {
+async function gql<T>(
+  query: string,
+  variables: Record<string, unknown>,
+  apiKey: string,
+): Promise<T> {
   let lastErr: unknown = null;
   for (let attempt = 0; attempt < 3; attempt++) {
     try {
@@ -92,7 +95,7 @@ async function gql<T>(query: string, variables: Record<string, unknown>): Promis
         headers: {
           "Content-Type": "application/json",
           Accept: "application/json",
-          ...(API_KEY ? { Authorization: `Bearer ${API_KEY}` } : {}),
+          ...(apiKey ? { Authorization: `Bearer ${apiKey}` } : {}),
         },
         body: JSON.stringify({ query, variables }),
         cache: "no-store",
@@ -162,27 +165,35 @@ async function paginate(
  * Fetch articles tagged with `tag` (the raw daily.dev tag slug, e.g. "ai-agents").
  * Walks back in time via TIME-ranked pagination, returning up to `target` posts.
  * Falls back to keyword feed, then search, then mock data, so the demo never breaks.
+ *
+ * `apiKey` is resolved per request (session cookie → env). Without a key we
+ * skip the network entirely and serve mock data.
  */
-export async function articlesByTag(tag: string, target = 250): Promise<Article[]> {
-  if (USE_MOCK) {
+export async function articlesByTag(
+  tag: string,
+  target = 250,
+  apiKey?: string,
+): Promise<Article[]> {
+  const key = apiKey ?? getEnvKey();
+
+  if (USE_MOCK || !key) {
     const { mockSearch } = await import("./mock");
     return mockSearch(tag, target);
   }
 
-  const key = `tag:${tag}:${target}`;
-  return cached(key, TTL, async () => {
+  const cacheKey = `tag:${tag}:${target}`;
+  return cached(cacheKey, TTL, async () => {
     const pageSize = 50; // daily.dev API cap
 
     // 1) tagFeed (preferred — exact tag match)
     try {
       const posts = await paginate(
         async (after) => {
-          const data = await gql<{ tagFeed: Connection }>(TAG_FEED_QUERY, {
-            tag,
-            first: pageSize,
-            after,
-            ranking: "TIME",
-          });
+          const data = await gql<{ tagFeed: Connection }>(
+            TAG_FEED_QUERY,
+            { tag, first: pageSize, after, ranking: "TIME" },
+            key,
+          );
           return data.tagFeed;
         },
         target,
@@ -197,12 +208,11 @@ export async function articlesByTag(tag: string, target = 250): Promise<Article[
     try {
       const posts = await paginate(
         async (after) => {
-          const data = await gql<{ keywordFeed: Connection }>(KEYWORD_FEED_QUERY, {
-            keyword: tag,
-            first: pageSize,
-            after,
-            ranking: "TIME",
-          });
+          const data = await gql<{ keywordFeed: Connection }>(
+            KEYWORD_FEED_QUERY,
+            { keyword: tag, first: pageSize, after, ranking: "TIME" },
+            key,
+          );
           return data.keywordFeed;
         },
         target,
@@ -215,10 +225,11 @@ export async function articlesByTag(tag: string, target = 250): Promise<Article[
 
     // 3) searchPosts (full-text fallback)
     try {
-      const data = await gql<{ searchPosts: Connection }>(SEARCH_QUERY, {
-        query: tag.replace(/-/g, " "),
-        first: pageSize,
-      });
+      const data = await gql<{ searchPosts: Connection }>(
+        SEARCH_QUERY,
+        { query: tag.replace(/-/g, " "), first: pageSize },
+        key,
+      );
       const posts = data.searchPosts.edges.map((e) => e.node);
       if (posts.length > 0) return posts.map(normalize);
     } catch (err) {
@@ -238,13 +249,19 @@ export async function articlesByTag(tag: string, target = 250): Promise<Article[
  * Backward-compatible alias used by the API routes.
  * Treats the query as a tag if it looks like one; otherwise falls back to search.
  */
-export async function searchArticles(query: string, first = 200): Promise<Article[]> {
+export async function searchArticles(
+  query: string,
+  first = 200,
+  apiKey?: string,
+): Promise<Article[]> {
   const asTag = query.toLowerCase().replace(/\s+/g, "-");
-  return articlesByTag(asTag, first);
+  return articlesByTag(asTag, first, apiKey);
 }
 
-export async function trendingArticles(first = 30): Promise<Article[]> {
-  if (USE_MOCK) {
+export async function trendingArticles(first = 30, apiKey?: string): Promise<Article[]> {
+  const key = apiKey ?? getEnvKey();
+
+  if (USE_MOCK || !key) {
     const { mockTrending } = await import("./mock");
     return mockTrending(first);
   }
@@ -253,6 +270,7 @@ export async function trendingArticles(first = 30): Promise<Article[]> {
       const data = await gql<{ anonymousFeed: { edges: { node: RawPost }[] } }>(
         ANON_FEED_QUERY,
         { first, ranking: "POPULARITY" },
+        key,
       );
       return data.anonymousFeed.edges.map((e) => normalize(e.node));
     } catch (err) {
@@ -266,6 +284,5 @@ export async function trendingArticles(first = 30): Promise<Article[]> {
 
 export const dailydevConfig = {
   apiUrl: API_URL,
-  hasKey: !!API_KEY,
   useMock: USE_MOCK,
 };

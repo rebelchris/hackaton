@@ -2,10 +2,8 @@ import Link from "next/link";
 import { ArrowRight, Compass, Flame, Sparkles, Hash } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { FEATURED_STORIES } from "@/lib/topics";
-import { getTopTags } from "@/lib/tags";
+import { CURATED_TAGS } from "@/lib/tags";
 import { ExploreSearch } from "./search-client";
-
-export const revalidate = 600;
 
 const CATEGORY_LABELS: Record<string, string> = {
   ai: "AI & agents",
@@ -25,8 +23,8 @@ const CATEGORY_HUE: Record<string, string> = {
   concepts: "from-pink-400/30 to-rose-300/10",
 };
 
-export default async function ExplorePage() {
-  const tags = await getTopTags();
+export default function ExplorePage() {
+  const tags = CURATED_TAGS;
 
   // Group tags by category for the discovery grid.
   const grouped = new Map<string, typeof tags>();
